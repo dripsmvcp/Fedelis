@@ -1,0 +1,58 @@
+# CODEOWNERS -- the trust boundary. Read docs/MINING.md before you touch it.
+#
+# A change to ANY path listed below by a non-maintainer MUST NEVER MERGE OR BE
+# TRUSTED BY THE EVALUATOR. One reason, and it is the whole design:
+#
+#     A contributor edit to the scorer can never be trusted by the scorer.
+#
+# If a miner can touch the grader, the number the grader emits is worthless --
+# and the number is the only thing this repo sells.
+#
+# An exclusion policy WITHOUT a mechanism is the worst of both. This file is
+# the mechanism.
+#
+# BELT AND BRACES. CODEOWNERS is advisory: an admin can bypass a review, and a
+# repo whose gate can be bypassed by its own maintainer is a gate nobody else
+# has to believe in. So the same path list is ALSO a required status check --
+# .github/workflows/ci.yml, job `sensitive-paths`, mirroring sparkinfer's
+# AUTOMERGE_SENSITIVE tuple. A required failing check cannot be bypassed.
+# The list lives in two places by necessity; keep them in sync:
+#   - this file
+#   - .github/scripts/guards.py :: SENSITIVE
+#
+# NOT LISTED HERE, DELIBERATELY:
+#   compile/       the product -- open, auto-merged iff the number goes up
+#   corpora/<new>/ a new arena -- open, four mechanical gates in CI, no opinion
+#   docs/          open
+#
+# There is deliberately NO catch-all `*` owner. A catch-all would put every PR
+# behind a maintainer review and silently kill the auto-merge lane -- the lane
+# that earns the emission share. The absence of an owner on the open half is a
+# feature, not an oversight. Say it that way round, too (MINING.md, "Saying this
+# correctly"): the submission surface is open and machine-merged; the scorer is
+# maintainer-only, same as sparkinfer's eval/.
+
+# --- maintainer-only: the scoring path -------------------------------------
+/score/                     @plind-junior
+/gen/                       @plind-junior
+/spec/                      @plind-junior
+
+# --- maintainer-only: the answer key ---------------------------------------
+# The harness supplies the corpus and the held-out questions; the miner never
+# does (SPEC.md §4). An answer key a contributor can edit is not an answer key.
+corpora/*/answer_key*       @plind-junior
+**/answer_key*              @plind-junior
+
+# --- maintainer-only: everything CI executes -------------------------------
+# The gate is not just score/ -- it is score/ AS RUN. CI runs `make determinism`
+# and installs from pyproject, so both are inside the blast radius: a contributor
+# who can rewrite the Makefile can rewrite the check into `true`, and a
+# contributor who can add a dependency can reach the scorer at import time.
+# MINING.md does not name these two only because neither file existed when it
+# was written; the reason it gives covers them exactly.
+/.github/                   @plind-junior
+/CODEOWNERS                 @plind-junior
+/.github/CODEOWNERS         @plind-junior
+/docs/CODEOWNERS            @plind-junior
+/Makefile                   @plind-junior
+/pyproject.toml             @plind-junior

@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Generated corpora and run outputs are reproducible from (seed, bench_version).
+# Never commit them; commit the generator and the seed instead.
+/out/
+/corpora/synthetic/generated/
+
+# The answer key must never be published. It is regenerated from the seed by the
+# harness at scoring time. If you find yourself wanting to commit one, re-read
+# docs/SPEC.md §4.
+**/answer_key*.json
+
+# machine-local ssh pubkey for the GPU pod, not a repo artifact
+gpu.pub

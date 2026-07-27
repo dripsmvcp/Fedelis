@@ -1,0 +1,122 @@
+name: ci
+
+# The merge gate. docs/MINING.md.
+#
+# ubuntu-latest, CPU-only. Nothing in here talks to a hosted model, and nothing
+# in here needs a GPU -- SPEC.md §5 is the whole point: a stranger reproduces the
+# number in minutes on a free runner, or the number is not a number.
+#
+# What CI does NOT do, on purpose: it does not run `fidelis score` end to end.
+# Scoring needs the frozen reader, which is LOCAL open-weights pinned by hash on
+# a machine that has it. Substituting a hosted API on the runner would make CI
+# green and the contract a lie. CI runs the parts that are pure -- gen/ (seeded,
+# stdlib-only, offline) and the guards -- and the scorer runs where the reader is.
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+# Read-only, and it stays read-only. A fork PR must not be able to write anything:
+# a token that can push is a scorer a miner can edit.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: install uv
+        run: pipx install uv
+      - name: sync
+        # The only network in this workflow, and it is PyPI at setup time, not the
+        # scoring path. dev == pytest; the project itself has zero dependencies.
+        run: uv sync --extra dev
+      - name: pytest
+        run: uv run pytest -q
+
+  determinism:
+    name: determinism (THE CONTRACT)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: install uv
+        run: pipx install uv
+      - name: sync
+        run: uv sync --extra dev
+
+      - name: static -- no clock, no unseeded RNG, no unsorted iteration
+        run: python3 .github/scripts/guards.py determinism
+
+      - name: build the corpus twice from one seed; the bytes must be identical
+        # score = f(bundle, corpus, seed, bench_version). SPEC.md §5: "CI asserts
+        # this." The target hashes EVERY emitted file -- the answer key and every
+        # document -- and diffs the two manifests.
+        #
+        # The two builds run under different PYTHONHASHSEED values on purpose. str
+        # hashing is randomised per process, so iterating a set of strings gives a
+        # different order every run; a same-seed rebuild would hide it, and this
+        # surfaces it. That is house rule #2 ("no reliance on set/dict iteration
+        # order in output") made mechanical instead of aspirational.
+        run: make determinism
+
+  sensitive-paths:
+    name: sensitive-paths (maintainer-only)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: changed files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --name-only "$BASE" HEAD | tee changed.txt
+      - name: a contributor edit to the scorer can never be trusted by the scorer
+        # sparkinfer's AUTOMERGE_SENSITIVE, as a required check. Belt and braces
+        # alongside .github/CODEOWNERS: CODEOWNERS is advisory and an admin can
+        # bypass a review, but a required failing check cannot be bypassed -- not
+        # even by the maintainer, which is exactly what makes it worth believing.
+        # Mark this job REQUIRED in branch protection, with "include administrators".
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: python3 .github/scripts/guards.py sensitive --author "$PR_AUTHOR" --changed changed.txt
+
+  no-judge:
+    name: no-judge (no LLM judge in the scoring path. ever.)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: no model, and no judgement, in score/ or gen/
+        # The house rule is the differentiator, so it is a machine check and not a
+        # promise: fail on any model-runtime import (ollama/openai/anthropic/
+        # transformers/torch/...) or any identifier containing "judge" anywhere in
+        # spec/, score/ or gen/.
+        #
+        # score/read.py is allowed to name a model runtime, and it is the ONLY file
+        # that is. The frozen reader ANSWERS held-out questions (SPEC.md §3 step 3);
+        # grading is step 4 and is normalised string matching. The reader never
+        # exercises judgement -- so "judge" is banned in read.py too, imports and all.
+        #
+        # The identifier scan reads NAME tokens only, so a docstring may say "no LLM
+        # judge" freely. Prose about the rule is not a violation of it.
+        run: python3 .github/scripts/guards.py no-judge
+
+      - name: stdlib-only, and no network but the local reader
+        run: python3 .github/scripts/guards.py purity

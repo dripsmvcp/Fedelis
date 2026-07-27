@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/plind-junior/fidelis/spec/receipt.schema.json",
+  "title": "fidelis receipt",
+  "description": "A machine-checkable assertion that AI-written text is grounded in a span of a source. Verification is three lines and no model: sha256(raw) == source, and raw[start:end] == quote.encode('utf-8').",
+  "$defs": {
+    "receipt": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "Content address of the raw source bytes. Sources are immutable: different bytes, different source.",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "start": {
+          "type": "integer",
+          "description": "Byte offset into the raw source, inclusive. Bytes, not line numbers: lines are ambiguous under normalisation.",
+          "minimum": 0
+        },
+        "end": {
+          "type": "integer",
+          "description": "Byte offset into the raw source, exclusive.",
+          "minimum": 0
+        },
+        "quote": {
+          "type": "string",
+          "description": "The EXACT bytes at [start, end), utf-8 decoded. Matched byte for byte: no trimming, no normalisation, no unicode folding. A pointer with no quoted text is not a receipt.",
+          "minLength": 1
+        }
+      },
+      "required": ["source", "start", "end", "quote"],
+      "additionalProperties": false
+    },
+    "claim": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique within the bundle.",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "description": "The compiled assertion.",
+          "minLength": 1
+        },
+        "receipts": {
+          "type": "array",
+          "description": "A claim with zero verifying receipts does not exist: it is stripped from the bundle before the reader sees it.",
+          "items": { "$ref": "#/$defs/receipt" }
+        }
+      },
+      "required": ["id", "text", "receipts"],
+      "additionalProperties": false
+    }
+  },
+  "$ref": "#/$defs/receipt"
+}
